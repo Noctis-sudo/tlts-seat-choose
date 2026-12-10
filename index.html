@@ -420,13 +420,13 @@ async function stop() {
 
     setReelOptions(1, selectedFloor.rows.map(row => row.row));
     stopStarted[1] = false;
-    await sleep(250);
+    await sleep(800);
     await stopOne(1, rowIndex);
     const selectedRow = selectedFloor.rows[rowIndex];
 
     setReelOptions(2, selectedRow.seats);
     stopStarted[2] = false;
-    await sleep(250);
+    await sleep(800);
     await stopOne(2, seatIndex);
 
     state = "idle";
