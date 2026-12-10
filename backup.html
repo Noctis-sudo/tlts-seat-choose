@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Talent Show 抽奖</title>
+
+<style>
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #000 url("./空.png") center center / cover no-repeat;
+    font-family: Arial, sans-serif;
+    user-select: none;
+}
+
+#app {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    cursor: pointer;
+}
+
+#reels {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3vw;
+    width: 100%;
+}
+
+.reel-column {
+    --digit-height: min(24vh, 180px);
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 1.5vh;
+}
+
+.reel-label {
+    color: rgba(255,255,255,0.72);
+    font-size: calc(var(--digit-height) * 0.68 / 3);
+    letter-spacing: 0.2em;
+    white-space: nowrap;
+}
+
+/* 每个滚轮的窗口 */
+.reel {
+    position: relative;
+    width: clamp(65px, 17vw, 190px);
+    height: calc(var(--digit-height) * 3);
+    overflow: hidden;
+
+    -webkit-mask-image: linear-gradient(
+        to bottom,
+        transparent 0%,
+        black 27%,
+        black 73%,
+        transparent 100%
+    );
+    mask-image: linear-gradient(
+        to bottom,
+        transparent 0%,
+        black 27%,
+        black 73%,
+        transparent 100%
+    );
+}
+
+/* 滚动数字轨道 */
+.strip {
+    position: absolute;
+    width: 100%;
+    top: 0;
+    left: 0;
+    will-change: transform;
+}
+
+/* 单个数字 */
+.digit {
+    height: var(--digit-height);
+    width: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+
+    color: rgba(255, 255, 255, 0.82);
+    font-size: calc(var(--digit-height) * 0.68);
+    font-weight: 400;
+    line-height: 1;
+
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+
+    text-shadow:
+        0 0 5px rgba(255,255,255,0.18),
+        0 0 12px rgba(255,255,255,0.08);
+}
+
+/* 中间数字稍亮，上下数字更淡 */
+.digit.current {
+    color: rgba(255,255,255,0.88);
+    text-shadow:
+        0 0 6px rgba(255,255,255,0.22),
+        0 0 16px rgba(255,255,255,0.10);
+}
+
+/* 中间区域的轻微分隔线 */
+.reel::before,
+.reel::after {
+    content: "";
+    position: absolute;
+    z-index: 2;
+    left: 8%;
+    width: 84%;
+    height: 1px;
+    background: rgba(255,255,255,0.045);
+    pointer-events: none;
+}
+
+.reel::before {
+    top: 33.333%;
+}
+
+.reel::after {
+    top: 66.666%;
+}
+
+#fullscreenBtn {
+    position: absolute;
+    right: 24px;
+    bottom: 24px;
+    padding: 10px 18px;
+    color: rgba(255,255,255,0.65);
+    background: rgba(0,0,0,0.20);
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 8px;
+    font-size: 14px;
+    cursor: pointer;
+}
+
+#hint {
+    position: absolute;
+    bottom: 35px;
+    color: rgba(255,255,255,0.40);
+    font-size: 14px;
+    letter-spacing: 3px;
+    pointer-events: none;
+}
+
+body.fullscreen #fullscreenBtn,
+body.fullscreen #hint {
+    display: none;
+}
+
+/* 全屏时放大滚轮 */
+body.fullscreen .reel-column {
+    --digit-height: min(24vh, 800px);
+}
+
+body.fullscreen .reel {
+    width: min(22vw, 900px);
+}
+
+body.fullscreen .reel-label {
+    display: block;
+}
+
+@media (max-width: 600px) {
+    .reel {
+        width: 27vw;
+    }
+
+    .reel-column {
+        --digit-height: min(19vh, 130px);
+        gap: 1vh;
+    }
+
+    #reels {
+        gap: 1vw;
+    }
+}
+</style>
+</head>
+
+<body>
+<div id="app">
+    <div id="reels">
+        <div class="reel-column">
+            <div class="reel-label">Floor</div>
+            <div class="reel"><div class="strip"></div></div>
+        </div>
+        <div class="reel-column">
+            <div class="reel-label">Row</div>
+            <div class="reel"><div class="strip"></div></div>
+        </div>
+        <div class="reel-column">
+            <div class="reel-label">Num</div>
+            <div class="reel"><div class="strip"></div></div>
+        </div>
+    </div>
+
+    <div id="hint"></div>
+    <button id="fullscreenBtn">⛶ 全屏模式</button>
+</div>
+
+<script>
+const app = document.getElementById("app");
+const reels = [...document.querySelectorAll(".reel")];
+const strips = [...document.querySelectorAll(".strip")];
+const fullscreenBtn = document.getElementById("fullscreenBtn");
+const hint = document.getElementById("hint");
+
+// 座位配置：可修改下面三个数量；如果各楼层或各排数量不同，可改为手动填写 SEAT_LAYOUT。
+const FLOOR_COUNT = 3;
+const ROWS_PER_FLOOR = 35;
+const SEATS_PER_ROW = 40;
+const SEAT_LAYOUT = Array.from({ length: FLOOR_COUNT }, (_, floorIndex) => ({
+    floor: `${floorIndex + 1}`,
+    rows: Array.from({ length: ROWS_PER_FLOOR }, (_, rowIndex) => ({
+        row: `${rowIndex + 1}`,
+        seats: Array.from({ length: SEATS_PER_ROW }, (_, seatIndex) => `${seatIndex + 1}`)
+    }))
+}));
+
+let state = "idle";
+let animationFrame = null;
+let positions = [0, 0, 0];
+let reelSpeeds = [0, 0, 0];
+let stopStarted = [false, false, false];
+let reelOptions = [[], [], []];
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+function digitHeight() {
+    return reels[0].clientHeight / 3;
+}
+
+function validateLayout() {
+    if (!Array.isArray(SEAT_LAYOUT) || SEAT_LAYOUT.length === 0) {
+        return "请先在代码中的 SEAT_LAYOUT 填写座位配置";
+    }
+
+    for (const floor of SEAT_LAYOUT) {
+        if (!floor || !String(floor.floor ?? "").trim() || !Array.isArray(floor.rows) || floor.rows.length === 0) {
+            return "SEAT_LAYOUT 配置错误：每层都需要楼层名称和至少一排座位";
+        }
+
+        for (const row of floor.rows) {
+            if (!row || !String(row.row ?? "").trim() || !Array.isArray(row.seats) || row.seats.length === 0) {
+                return `SEAT_LAYOUT 配置错误：${floor.floor} 的每排都需要排数名称和至少一个座位号`;
+            }
+
+            if (row.seats.some(seat => !String(seat ?? "").trim())) {
+                return `SEAT_LAYOUT 配置错误：${floor.floor} ${row.row} 含有空座位号`;
+            }
+        }
+    }
+
+    return "";
+}
+
+function setReelOptions(index, options) {
+    reelOptions[index] = options.map(String);
+    strips[index].replaceChildren();
+
+    const itemCount = Math.max(100, reelOptions[index].length * 80);
+    for (let i = 0; i < itemCount; i++) {
+        const el = document.createElement("div");
+        el.className = "digit";
+        el.textContent = reelOptions[index][i % reelOptions[index].length];
+        strips[index].appendChild(el);
+    }
+
+    positions[index] = reelOptions[index].length * 3 + Math.floor(Math.random() * reelOptions[index].length);
+    renderReel(index);
+}
+
+function renderReel(index) {
+    const h = digitHeight();
+    strips[index].style.transform =
+        `translate3d(0, ${-positions[index] * h}px, 0)`;
+}
+
+function start() {
+    if (state !== "idle" || layoutError) return;
+
+    state = "running";
+    stopStarted = [false, false, false];
+    reelSpeeds = [25, 28, 31];
+    setReelOptions(0, SEAT_LAYOUT.map(floor => floor.floor));
+    setReelOptions(1, ["—"]);
+    setReelOptions(2, ["—"]);
+    hint.textContent = "点击停止";
+
+    function animate() {
+        if (state !== "running" && state !== "stopping") return;
+
+        const h = digitHeight();
+        for (let i = 0; i < 3; i++) {
+            if (!stopStarted[i]) {
+                positions[i] += reelSpeeds[i] / 60;
+                const cycleLength = reelOptions[i].length;
+                if (positions[i] > cycleLength * 7) {
+                    positions[i] -= cycleLength * 4;
+                }
+                renderReel(i);
+            }
+        }
+
+        animationFrame = requestAnimationFrame(animate);
+    }
+
+    cancelAnimationFrame(animationFrame);
+    animate();
+}
+
+function stopOne(index, finalOptionIndex) {
+    return new Promise(resolve => {
+        const startPosition = positions[index];
+        let target = Math.floor(startPosition) + 1;
+        const optionCount = reelOptions[index].length;
+        while (target % optionCount !== finalOptionIndex) {
+            target++;
+        }
+        target += optionCount * 3;
+        while (target % optionCount !== finalOptionIndex) target++;
+        const distance = target - startPosition;
+        const duration = 1600;
+        const startTime = performance.now();
+        stopStarted[index] = true;
+
+        function easeOut(t) { return 1 - Math.pow(1 - t, 4); }
+        function step(now) {
+            const t = Math.min((now - startTime) / duration, 1);
+            positions[index] = startPosition + distance * easeOut(t);
+            renderReel(index);
+            if (t < 1) {
+                requestAnimationFrame(step);
+            } else {
+                positions[index] = target;
+                renderReel(index);
+                resolve();
+            }
+        }
+        requestAnimationFrame(step);
+    });
+}
+
+async function stop() {
+    if (state !== "running") return;
+    state = "stopping";
+
+    const floorIndex = Math.floor(Math.random() * SEAT_LAYOUT.length);
+    await stopOne(0, floorIndex);
+    const selectedFloor = SEAT_LAYOUT[floorIndex];
+
+    const rowIndex = Math.floor(Math.random() * selectedFloor.rows.length);
+    setReelOptions(1, selectedFloor.rows.map(row => row.row));
+    stopStarted[1] = false;
+    await sleep(250);
+    await stopOne(1, rowIndex);
+    const selectedRow = selectedFloor.rows[rowIndex];
+
+    const seatIndex = Math.floor(Math.random() * selectedRow.seats.length);
+    setReelOptions(2, selectedRow.seats);
+    stopStarted[2] = false;
+    await sleep(250);
+    await stopOne(2, seatIndex);
+
+    state = "idle";
+    hint.textContent = "点击开始";
+}
+
+app.addEventListener("click", event => {
+    if (event.target === fullscreenBtn) return;
+    if (state === "idle") {
+        start();
+    } else if (state === "running") {
+        stop();
+    }
+});
+
+fullscreenBtn.addEventListener("click", async event => {
+    event.stopPropagation();
+    try {
+        if (!document.fullscreenElement) {
+            await document.documentElement.requestFullscreen();
+        } else {
+            await document.exitFullscreen();
+        }
+    } catch (error) {
+        console.error(error);
+    }
+});
+
+document.addEventListener("fullscreenchange", () => {
+    document.body.classList.toggle("fullscreen", Boolean(document.fullscreenElement));
+});
+
+window.addEventListener("resize", () => {
+    reels.forEach((reel, index) => renderReel(index));
+});
+
+const layoutError = validateLayout();
+if (layoutError) {
+    hint.textContent = layoutError;
+    if (SEAT_LAYOUT.length > 0) console.error(layoutError);
+    setReelOptions(0, ["Floor"]);
+    setReelOptions(1, ["Row"]);
+    setReelOptions(2, ["Num"]);
+} else {
+    setReelOptions(0, SEAT_LAYOUT.map(floor => floor.floor));
+    setReelOptions(1, ["—"]);
+    setReelOptions(2, ["—"]);
+    hint.textContent = "点击开始";
+}
+</script>
+</body>
+</html>
+
+
+/*
+乐池
+    五排 - 31 29	27	25	23	21	19	17	15	13	11	9	7	5	3	1	2	4	6	8	10	12	14	16	18	20	22	24	26
+
+一楼
+    一排 - 32
+    二排 - 35
+    三排 - 38
+    四排 - 39
+    五排 - 40
+    六排 - 43
+    七排 - 44
+    八排 - 47
+    九排 - 48
+    十排 - 20
+    十一排 - 45
+    十二排 - 54
+    十三排 - 53
+    十四排 - 54
+    十五排 - 48
+    十六排 - 46
+    十七排 - 41
+    十八排 - 36
+    十九排 - 18
+    二十排 - 16
+
+二楼
+    一排 - 34
+    二排 - 36
+    三排 - 60
+    四排 - 43
+    五排 - 42
+    六排 - 19
+    七排 - 18
+    八排 - 6
+
+*/

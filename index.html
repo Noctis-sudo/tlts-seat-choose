@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-<title>数字老虎机</title>
+<title>Talent Show 抽奖</title>
 
 <style>
 * {
@@ -59,7 +59,7 @@ html, body {
 /* 每个滚轮的窗口 */
 .reel {
     position: relative;
-    width: clamp(65px, 17vw, 190px);
+    width: clamp(85px, 19vw, 220px);
     height: calc(var(--digit-height) * 3);
     overflow: hidden;
 
@@ -97,7 +97,7 @@ html, body {
     align-items: center;
 
     color: rgba(255, 255, 255, 0.82);
-    font-size: calc(var(--digit-height) * 0.68);
+    font-size: calc(var(--digit-height) * 0.62);
     font-weight: 400;
     line-height: 1;
 
@@ -171,7 +171,7 @@ body.fullscreen .reel-column {
 }
 
 body.fullscreen .reel {
-    width: min(22vw, 900px);
+    width: min(24vw, 900px);
 }
 
 body.fullscreen .reel-label {
@@ -180,7 +180,7 @@ body.fullscreen .reel-label {
 
 @media (max-width: 600px) {
     .reel {
-        width: 27vw;
+        width: 28vw;
     }
 
     .reel-column {
@@ -223,17 +223,67 @@ const strips = [...document.querySelectorAll(".strip")];
 const fullscreenBtn = document.getElementById("fullscreenBtn");
 const hint = document.getElementById("hint");
 
-// 座位配置：可修改下面三个数量；如果各楼层或各排数量不同，可改为手动填写 SEAT_LAYOUT。
-const FLOOR_COUNT = 3;
-const ROWS_PER_FLOOR = 35;
-const SEATS_PER_ROW = 40;
-const SEAT_LAYOUT = Array.from({ length: FLOOR_COUNT }, (_, floorIndex) => ({
-    floor: `${floorIndex + 1}`,
-    rows: Array.from({ length: ROWS_PER_FLOOR }, (_, rowIndex) => ({
-        row: `${rowIndex + 1}`,
-        seats: Array.from({ length: SEATS_PER_ROW }, (_, seatIndex) => `${seatIndex + 1}`)
-    }))
-}));
+// 生成连续或等步长座位号数组的辅助函数
+function seatRange(start, end, step = 1) {
+    const result = [];
+    for (let n = start; n <= end; n += step) {
+        result.push(String(n));
+    }
+    return result;
+}
+
+// 根据《Talent Show抽奖座位参考图_1209.xlsx》提取的真实可用座位号（乐池五排归入一楼“特5”，排除灰色无抽奖资格座位）
+const SEAT_LAYOUT = [
+    {
+        floor: "1",
+        rows: [
+            { row: "特5", seats: [...seatRange(1, 27), "29", "31"] },
+            { row: "1",   seats: [...seatRange(1, 31), "33"] },
+            { row: "2",   seats: seatRange(1, 35) },
+            { row: "3",   seats: seatRange(1, 38) },
+            { row: "4",   seats: seatRange(1, 39) },
+            { row: "5",   seats: seatRange(1, 40) },
+            { row: "6",   seats: seatRange(1, 43) },
+            { row: "7",   seats: seatRange(1, 44) },
+            { row: "8",   seats: seatRange(1, 47) },
+            { row: "9",   seats: seatRange(1, 48) },
+            { row: "10",  seats: seatRange(23, 42) },
+            { row: "11",  seats: [...seatRange(6, 17), "19", "21", ...seatRange(23, 53)] },
+            { row: "12",  seats: seatRange(1, 54) },
+            { row: "13",  seats: seatRange(1, 53) },
+            { row: "14",  seats: seatRange(1, 54) },
+            { row: "15",  seats: [...seatRange(1, 44), ...seatRange(46, 52, 2)] },
+            { row: "16",  seats: [...seatRange(1, 41), "43", ...seatRange(48, 54, 2)] },
+            { row: "17",  seats: [...seatRange(1, 39), "41", "43"] },
+            { row: "18",  seats: [...seatRange(1, 23), ...seatRange(25, 32), ...seatRange(34, 42, 2)] },
+            { row: "19",  seats: [...seatRange(1, 11, 2), ...seatRange(12, 18), ...seatRange(20, 28, 2)] },
+            { row: "20",  seats: [...seatRange(1, 9, 2), ...seatRange(10, 12), ...seatRange(14, 28, 2)] }
+        ]
+    },
+    {
+        floor: "2",
+        rows: [
+            { row: "1", seats: seatRange(21, 54) },
+            { row: "2", seats: seatRange(22, 57) },
+            { row: "3", seats: seatRange(1, 60) },
+            { row: "4", seats: [...seatRange(1, 36), ...seatRange(38, 46, 2)] },
+            { row: "5", seats: [...seatRange(1, 34), ...seatRange(36, 44, 2)] },
+            { row: "6", seats: [...seatRange(1, 13), ...seatRange(15, 25, 2)] },
+            { row: "7", seats: [...seatRange(1, 13), ...seatRange(15, 23, 2)] },
+            { row: "8", seats: ["5", "7", "9", "11", "12", "13"] }
+        ]
+    }
+];
+
+// 将所有可用座位展平为一个总池（共 1,079 座），保证每个真实座位被抽中的概率完全均等
+const ALL_ELIGIBLE_SEATS = [];
+SEAT_LAYOUT.forEach((floor, floorIndex) => {
+    floor.rows.forEach((row, rowIndex) => {
+        row.seats.forEach((seat, seatIndex) => {
+            ALL_ELIGIBLE_SEATS.push({ floorIndex, rowIndex, seatIndex });
+        });
+    });
+});
 
 let state = "idle";
 let animationFrame = null;
@@ -291,7 +341,7 @@ function setReelOptions(index, options) {
 function renderReel(index) {
     const h = digitHeight();
     strips[index].style.transform =
-        `translate3d(0, ${-positions[index] * h}px, 0)`;
+        `translate3d(0, ${-(positions[index] - 1) * h}px, 0)`;
 }
 
 function start() {
@@ -308,7 +358,6 @@ function start() {
     function animate() {
         if (state !== "running" && state !== "stopping") return;
 
-        const h = digitHeight();
         for (let i = 0; i < 3; i++) {
             if (!stopStarted[i]) {
                 positions[i] += reelSpeeds[i] / 60;
@@ -363,18 +412,18 @@ async function stop() {
     if (state !== "running") return;
     state = "stopping";
 
-    const floorIndex = Math.floor(Math.random() * SEAT_LAYOUT.length);
+    const picked = ALL_ELIGIBLE_SEATS[Math.floor(Math.random() * ALL_ELIGIBLE_SEATS.length)];
+    const { floorIndex, rowIndex, seatIndex } = picked;
+
     await stopOne(0, floorIndex);
     const selectedFloor = SEAT_LAYOUT[floorIndex];
 
-    const rowIndex = Math.floor(Math.random() * selectedFloor.rows.length);
     setReelOptions(1, selectedFloor.rows.map(row => row.row));
     stopStarted[1] = false;
     await sleep(250);
     await stopOne(1, rowIndex);
     const selectedRow = selectedFloor.rows[rowIndex];
 
-    const seatIndex = Math.floor(Math.random() * selectedRow.seats.length);
     setReelOptions(2, selectedRow.seats);
     stopStarted[2] = false;
     await sleep(250);
